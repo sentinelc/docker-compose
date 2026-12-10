@@ -70,6 +70,12 @@ there. Without this line, the live logs and metrics pages of the dashboard stay 
 If users open the dashboard from another address too, list every origin, separated by commas, for example
 `CORS_ALLOWED_ORIGINS=https://app.example.com,https://dashboard.example.com`.
 
+### `configs/vpnrouter.env`: `API_ENDPOINT` must be plain http
+
+The v23 vpn router only accepts `API_ENDPOINT=http://<host>` and stops at startup otherwise. Keep the template
+value, `API_ENDPOINT=http://api:5000`. If the file sets `API_ENDPOINT_CA_CERT_PATH`, remove that line: it is no
+longer read.
+
 ## 4. Start and verify
 
 ```
