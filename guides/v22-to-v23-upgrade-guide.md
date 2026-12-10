@@ -70,6 +70,19 @@ there. Without this line, the live logs and metrics pages of the dashboard stay 
 If users open the dashboard from another address too, list every origin, separated by commas, for example
 `CORS_ALLOWED_ORIGINS=https://app.example.com,https://dashboard.example.com`.
 
+### `configs/logger.env`: call the api directly (optional)
+
+The logger can now reach the api on the internal network, like the vpn router, instead of going through the
+public domain and the proxy. Replace the `API_URL` line with these two lines, with your domain:
+
+```
+API_URL=http://api:5000
+API_HOST=api.<domain>
+```
+
+The previous `API_URL=https://api.<domain>` keeps working; with the new value the logger no longer depends on
+public DNS or on the certificate of the proxy.
+
 ### `configs/vpnrouter.env`: `API_ENDPOINT` must be plain http
 
 The v23 vpn router only accepts `API_ENDPOINT=http://<host>` and stops at startup otherwise. Keep the template
