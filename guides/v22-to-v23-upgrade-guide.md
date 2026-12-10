@@ -9,7 +9,43 @@ by hand; everything else comes with `git pull` and `docker compose up -d`.
 2. Note the current commit, to roll back: `git rev-parse HEAD`.
 3. Pull the new version of the docker-compose project: `git pull`.
 
-## 2. Update your configuration
+## 2. Check the database
+
+Do this before upgrading, with the v22 version still running. Open a SQL prompt on the api database
+(`docker compose exec api_db psql -U django api`, or your own client for an external database).
+
+### Security profiles must only use global IP lists
+
+Security profiles are shared by every organization, so they may only use global IP lists. The v23 upgrade
+refuses to start while a security profile uses an organization's IP list. List these rules:
+
+```
+SELECT r.id AS rule_id, p.slug AS security_profile, l.slug AS ip_list, o.slug AS organization
+FROM iplists_iplistrule r
+JOIN networks_securityprofile p ON p.id = r.security_profile_id
+JOIN networks_sharedconfig l ON l.id = r.ip_list_config_id
+JOIN organizations_organization o ON o.id = l.organization_id
+ORDER BY r.id;
+```
+
+If it returns rows, remove these lists from their security profile in the Django admin before upgrading.
+
+### Invalid or duplicated VPN keys
+
+The upgrade clears the WireGuard keys that are invalid or used by more than one VPN host. List them:
+
+```
+SELECT id, user_id, public_key FROM vpn_wghost
+WHERE public_key IS NOT NULL
+  AND (public_key !~ '^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$'
+       OR public_key IN (SELECT public_key FROM vpn_wghost GROUP BY public_key HAVING count(*) > 1))
+ORDER BY public_key, id;
+```
+
+A device whose key is cleared sends it again on its next poll. A duplicated key usually means a cloned device
+(same key on two devices): after the upgrade, neither has a VPN connection until it gets a factory reset.
+
+## 3. Update your configuration
 
 Run:
 
@@ -34,7 +70,7 @@ there. Without this line, the live logs and metrics pages of the dashboard stay 
 If users open the dashboard from another address too, list every origin, separated by commas, for example
 `CORS_ALLOWED_ORIGINS=https://app.example.com,https://dashboard.example.com`.
 
-## 3. Start and verify
+## 4. Start and verify
 
 ```
 docker compose pull
