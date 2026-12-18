@@ -1,0 +1,112 @@
+# SINGLE_DOMAIN_MODE=false (default): one virtual host per service under $DOMAIN.
+#
+# LOCAL PROD TWEAK, NOT PART OF THE PROXY IMAGE. Copy of sentinelc/layout-subdomains.conf.template from
+# proxy v23.0.0, mounted over the image's file by docker-compose.override.yml (see
+# legacy-front/docker-compose.override.yml). When PROXY_TAG changes, redo
+# this copy from the new tag, or remove the mount.
+#
+# app.$DOMAIN is served by the legacy front end (front-legacy service) when the request carries the cookie
+# sc_front=legacy. Visit https://app.$DOMAIN/legacy-front/on to set it, /legacy-front/off to clear it.
+  upstream front_legacy {
+    server front-legacy:80 fail_timeout=0;
+  }
+
+  map $cookie_sc_front $front_backend {
+    default front;
+    legacy  front_legacy;
+  }
+  server {
+    listen 443 ssl;
+    server_name api.$DOMAIN;
+
+    client_max_body_size 100m;
+    client_body_buffer_size 5m;
+    proxy_read_timeout 310s;
+
+    # endpoint used by front-end app to check api is reachable
+    location /check {
+      add_header Cache-Control "max-age=0, no-cache, no-store, must-revalidate";
+      add_header Pragma "no-cache";
+      add_header Access-Control-Allow-Origin "*";
+      return 200 "$VERSION";
+    }
+
+    # api can serve static files using X-Accel-Redirect
+    location /_downloads/ {
+      internal;
+      alias   /storage/;
+    }
+
+    location / {
+      include /etc/nginx/maintenance-gate.conf;
+      proxy_pass http://api;
+    }
+  }
+
+  server {
+    listen 443 ssl;
+    server_name accounts.$DOMAIN;
+
+    location / {
+      include /etc/nginx/maintenance-gate.conf;
+      proxy_pass http://dex;
+    }
+  }
+
+  server {
+    listen 443 ssl;
+    server_name app.$DOMAIN;
+
+    location = /legacy-front/on {
+      add_header Set-Cookie "sc_front=legacy; Path=/; Max-Age=2592000; Secure; HttpOnly; SameSite=Lax";
+      add_header Cache-Control "no-store";
+      return 302 /;
+    }
+
+    location = /legacy-front/off {
+      add_header Set-Cookie "sc_front=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax";
+      add_header Cache-Control "no-store";
+      return 302 /;
+    }
+
+    location / {
+      # Both front ends share this URL: keep caches from serving one's index.html to the other.
+      add_header Vary Cookie;
+      proxy_pass http://$front_backend;
+    }
+  }
+
+  server {
+    listen 443 ssl;
+    server_name logs.$DOMAIN;
+
+    location /socket.io/ {
+      include /etc/nginx/maintenance-gate.conf;
+      proxy_pass http://logger;
+      proxy_set_header Upgrade $http_upgrade;
+      proxy_set_header Connection $connection_upgrade;
+
+      # since we used proxy_set_header, we need to re-define the default headers set in the http context above
+      proxy_set_header Host $host;
+      proxy_set_header X-Real-IP $remote_addr;
+      proxy_set_header X-Forwarded-For $remote_addr; # Do not trust X-Forwarded-For value from client
+      proxy_set_header X-Forwarded-Proto $scheme;
+
+      proxy_read_timeout 3600s;
+      proxy_send_timeout 3600s;
+      proxy_buffering off;
+    }
+
+    # Backward compatibility: v2026.5.0 and older firmwares ignore the path in the configured
+    # fluentbit endpoint and always POST to /post/<device_id>.
+    # Rewrite to the new /logs/post/<device_id> path expected by the logger service.
+    location /post/ {
+      include /etc/nginx/maintenance-gate.conf;
+      proxy_pass http://logger/logs/post/;
+    }
+
+    location / {
+      include /etc/nginx/maintenance-gate.conf;
+      proxy_pass http://logger;
+    }
+  }

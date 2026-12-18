@@ -1,0 +1,27 @@
+# LOCAL PROD TWEAK, NOT AN OFFICIAL FEATURE: serve the v22 front end next to the v23 one.
+#
+# Install: copy this file to the root of the docker-compose directory (docker-compose.override.yml, ignored by
+# git), then `docker compose up -d`. Compose reads it after docker-compose.yml and resolves the relative paths
+# below from the root. If docker-compose.override.yml already exists (external database mode), merge these
+# services into it instead of replacing it.
+#
+# Users opt in with https://app.<domain>/legacy-front/on (cookie sc_front=legacy) and go back with
+# /legacy-front/off. See legacy-front/layout-subdomains.conf.template.
+#
+# To remove: delete these services from docker-compose.override.yml (or the file), then
+#   docker compose up -d --remove-orphans
+
+services:
+  front-legacy:
+    image: quay.io/sentinelc/front:${LEGACY_FRONT_TAG:-v22.1.2}
+    restart: always
+    env_file:
+      - ./configs/front.env   # same variables in v22 and v23
+    networks:
+      - proxy
+
+  proxy:
+    depends_on:
+      - front-legacy   # nginx refuses to start if the front-legacy upstream does not resolve
+    volumes:
+      - ./legacy-front/layout-subdomains.conf.template:/etc/nginx/sentinelc/layout-subdomains.conf.template:ro
